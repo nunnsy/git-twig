@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   benchmark-tools:
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -25,7 +25,7 @@ jobs:
       - run: PYTHONDONTWRITEBYTECODE=1 python3 bench/publish_preview.py --check
       - run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_*.py'
   website:
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -42,7 +42,7 @@ jobs:
     # The models in specs/ must still find each bug they name and none in the
     # fixed design, and no semguard rule that denies may match. Its warnings
     # are refactoring candidates, listed in the job summary.
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -59,9 +59,9 @@ jobs:
         include:
           - os: macos-latest
             filesystem: apfs
-          - os: ubuntu-26.04
+          - os: ubuntu-latest
             filesystem: xfs
-          - os: ubuntu-26.04
+          - os: ubuntu-latest
             filesystem: btrfs
     runs-on: ${{ matrix.os }}
     steps:
@@ -116,7 +116,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - os: ubuntu-26.04
+          - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
           - os: ubuntu-26.04-arm
             target: aarch64-unknown-linux-musl
@@ -191,7 +191,7 @@ jobs:
     # run it as `git twig`, with install scripts allowed and disabled.
     strategy:
       matrix:
-        os: [macos-latest, ubuntu-26.04, windows-latest]
+        os: [macos-latest, ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -236,7 +236,7 @@ jobs:
   minimum-git:
     strategy:
       matrix:
-        os: [macos-latest, ubuntu-26.04]
+        os: [macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -257,7 +257,7 @@ jobs:
       - run: git --version
       - run: cargo test --workspace --locked
   overlay-filesystems:
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     strategy:
       matrix:
         backing: [ext4, xfs, btrfs]
@@ -332,7 +332,7 @@ jobs:
           if mountpoint -q "$root/merged"; then sudo umount "$root/merged"; fi
           if mountpoint -q "$root"; then sudo umount "$root"; fi
   ntfs-filesystems:
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     strategy:
       matrix:
         driver: [ntfs3, ntfs-3g]
@@ -367,7 +367,7 @@ jobs:
           root="$RUNNER_TEMP/ntfs-lab"
           if mountpoint -q "$root/mount"; then sudo umount "$root/mount"; fi
   portable-filesystems:
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     strategy:
       matrix:
         filesystem: [tmpfs, exfat, vfat]
@@ -413,7 +413,7 @@ jobs:
           root="$RUNNER_TEMP/portable-lab"
           if mountpoint -q "$root/mount"; then sudo umount "$root/mount"; fi
   msrv:
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.95.0

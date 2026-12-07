@@ -15,7 +15,7 @@ jobs:
             target: x86_64-apple-darwin
           # Static musl binaries run on any Linux distribution, independent of
           # its glibc version.
-          - os: ubuntu-26.04
+          - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
           - os: ubuntu-26.04-arm
             target: aarch64-unknown-linux-musl
@@ -59,7 +59,7 @@ jobs:
           path: dist/*
   publish:
     needs: build
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     environment: release
     permissions:
       contents: write
@@ -93,7 +93,7 @@ jobs:
     # One package carrying every platform's binary, published after the GitHub
     # release so it holds exactly the released archives' binaries.
     needs: publish
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     environment: release
     permissions:
       contents: read
