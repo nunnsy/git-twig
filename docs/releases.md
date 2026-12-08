@@ -29,9 +29,12 @@ imports `VCRUNTIME140.dll`), SHA256SUMS, a stable Homebrew
 formula for macOS and Linux, and a Scoop manifest for Windows. It generates notes/formula from the immutable tag, creates a GitHub release with
 that tag, and commits Formula/git-twig.rb and bucket/git-twig.json on current main.
 A last job, behind the same release environment, assembles the `git-twig` npm
-package from the released archives (`scripts/npm-package.py`) and publishes it
+packages from the released archives (`scripts/npm-package.py`) — the main
+package plus one per-platform package (`git-twig-<platform>-<arch>`) for each
+optional dependency, published first — and publishes them
 with provenance through npm trusted publishing: npm trusts `release.yml` in the
-`release` environment of leostera/git-twig, and the job's OIDC token replaces any
+`release` environment of leostera/git-twig (each of the six packages needs its
+own trusted-publisher setting there), and the job's OIDC token replaces any
 npm secret (none exists). Do not pass `registry-url` to `actions/setup-node` in
 this job: its generated `.npmrc` leaves `${NODE_AUTH_TOKEN}` literally when unset
 and masks OIDC errors as `E404`. To test npm trusted publishing before tagging,

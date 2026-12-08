@@ -92,8 +92,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
   npm:
-    # One package carrying every platform's binary, published after the GitHub
-    # release so it holds exactly the released archives' binaries.
+    # The main package plus one per-platform package (its optional
+    # dependencies), published after the GitHub release so they hold exactly
+    # the released archives' binaries.
     needs: publish
     runs-on: ubuntu-latest
     environment: release
@@ -118,19 +119,27 @@ jobs:
       # npm trusted publishing: npm exchanges this job's OIDC token (id-token:
       # write) for a short-lived publish token, so no npm secret exists. It is
       # configured for release.yml in the release environment and needs npm
-      # 11.5.1 or newer. Provenance is attached automatically.
+      # 11.5.1 or newer. Provenance is attached automatically. Every package
+      # published below (main and the five platform packages) needs its own
+      # trusted-publisher setting on npmjs.com for this repository, workflow
+      # and environment.
       - run: |
           version="${GITHUB_REF_NAME#v}"
           npm --version
           node -e 'const [a, b, c] = process.argv[1].split(".").map(Number); process.exit(a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1))) ? 0 : 1)' "$(npm --version)" \
             || { echo "npm trusted publishing needs npm 11.5.1 or newer" >&2; exit 1; }
-          package=$(python3 scripts/npm-package.py "$version" --dist dist --out "$RUNNER_TEMP/npm")
-          # A rerun after a successful publish must not fail the release.
-          if npm view "git-twig@$version" version >/dev/null 2>&1; then
-            echo "git-twig@$version is already on npm"
-          else
-            npm publish --provenance --access public --loglevel=verbose "$package"
-          fi
+          packages=$(python3 scripts/npm-package.py "$version" --dist dist --out "$RUNNER_TEMP/npm")
+          # Platform packages publish first (the script prints them first), so
+          # the main package's optional dependencies exist when it lands. A
+          # rerun after a successful publish must not fail the release.
+          for package in $packages; do
+            name=$(node -p 'require(process.argv[1]).name' "$package/package.json")
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "$name@$version is already on npm"
+            else
+              npm publish --provenance --access public --loglevel=verbose "$package"
+            fi
+          done
   verify-npm-oidc:
     # Manual dry check of npm trusted publishing from release.yml in the
     # release environment, without tagging or publishing anything.

@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Assemble the git-twig npm package, which carries every platform's binary.
+"""Assemble the git-twig npm packages: the main package plus one per platform.
+
+The main package's launcher spawns the binary from its per-platform optional
+dependency, so users install only their platform's binary.
 
 Release:  npm-package.py VERSION --dist DIR --out DIR   (all five archives)
 Testing:  npm-package.py VERSION --binary linux-x64=PATH --out DIR
@@ -21,6 +24,10 @@ SOURCE = ROOT / "npm" / "git-twig"
 
 def executable(platform: str) -> str:
     return "git-twig.exe" if platform.startswith("win32") else "git-twig"
+
+
+def platform_package(platform: str) -> str:
+    return f"git-twig-{platform}"
 
 
 def from_archive(version: str, platform: str, dist: pathlib.Path) -> bytes:
@@ -46,12 +53,29 @@ def manifest(version: str) -> dict:
         "repository": {"type": "git", "url": "git+https://github.com/leostera/git-twig.git"},
         "bugs": "https://github.com/leostera/git-twig/issues",
         "keywords": ["git", "worktree", "copy-on-write", "agents", "cli"],
+        # No postinstall: pnpm blocks dependency build scripts by default, and
+        # the launcher needs none.
         "bin": {"git-twig": "bin/git-twig.js"},
-        "scripts": {"postinstall": "node install.js"},
         "engines": {"node": ">=18"},
         "os": ["darwin", "linux", "win32"],
         "cpu": ["arm64", "x64"],
-        "files": ["bin", "lib", "binaries", "install.js", "README.md", "LICENSE"],
+        "optionalDependencies": {platform_package(p): version for p in PLATFORMS},
+        "files": ["bin", "lib", "README.md", "LICENSE"],
+    }
+
+
+def platform_manifest(version: str, platform: str) -> dict:
+    os_name, arch = platform.split("-", 1)
+    return {
+        "name": platform_package(platform),
+        "version": version,
+        "description": f"git-twig prebuilt binary for {platform}",
+        "license": "MIT",
+        "homepage": "https://twig.leostera.dev",
+        "repository": {"type": "git", "url": "git+https://github.com/leostera/git-twig.git"},
+        "os": [os_name],
+        "cpu": [arch],
+        "files": [executable(platform)],
     }
 
 
@@ -63,12 +87,20 @@ def assemble(version: str, binaries: dict, out: pathlib.Path) -> pathlib.Path:
         raise SystemExit(f"{package} already exists")
     shutil.copytree(SOURCE, package)
     shutil.copy(ROOT / "LICENSE", package / "LICENSE")
+    (package / "package.json").write_text(json.dumps(manifest(version), indent=2) + "\n")
     for platform, data in binaries.items():
-        path = package / "binaries" / platform / executable(platform)
-        path.parent.mkdir(parents=True)
+        if platform not in PLATFORMS:
+            raise SystemExit(f"expected PLATFORM one of {', '.join(PLATFORMS)}, got {platform}")
+        platform_dir = out / platform_package(platform)
+        if platform_dir.exists():
+            raise SystemExit(f"{platform_dir} already exists")
+        platform_dir.mkdir(parents=True)
+        path = platform_dir / executable(platform)
         path.write_bytes(data)
         path.chmod(0o755)
-    (package / "package.json").write_text(json.dumps(manifest(version), indent=2) + "\n")
+        (platform_dir / "package.json").write_text(
+            json.dumps(platform_manifest(version, platform), indent=2) + "\n"
+        )
     return package
 
 
@@ -89,7 +121,12 @@ def main():
             if platform not in PLATFORMS or not path:
                 raise SystemExit(f"expected PLATFORM=PATH with PLATFORM one of {', '.join(PLATFORMS)}")
             binaries[platform] = pathlib.Path(path).read_bytes()
-    print(assemble(args.version, binaries, args.out))
+    package = assemble(args.version, binaries, args.out)
+    # Platform packages first: the main package's optional dependencies must
+    # exist on npm before it can be published.
+    for platform in binaries:
+        print(args.out / platform_package(platform))
+    print(package)
 
 
 if __name__ == "__main__":

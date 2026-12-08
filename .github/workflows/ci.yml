@@ -187,8 +187,9 @@ jobs:
       - run: cargo build --workspace --release --locked
       - run: ./scripts/check-windows-binary.ps1 target/release/git-twig.exe
   npm-package:
-    # Pack the npm package with this runner's binary, install it globally, and
-    # run it as `git twig`, with install scripts allowed and disabled.
+    # Pack the npm packages with this runner's binary, install them globally,
+    # and run it as `git twig`, with install scripts allowed and disabled. The
+    # packages have none, so both modes must behave the same.
     strategy:
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
@@ -214,25 +215,37 @@ jobs:
           platform=$(node -p 'process.platform + "-" + process.arch')
           binary=target/release/git-twig; [ "$RUNNER_OS" = Windows ] && binary=target/release/git-twig.exe
           work="$RUNNER_TEMP/npm"
-          package=$(python scripts/npm-package.py "$version" --binary "$platform=$binary" --out "$work")
-          (cd "$work" && npm pack --silent "$package")
+          packages=$(python scripts/npm-package.py "$version" --binary "$platform=$binary" --out "$work")
+          for package in $packages; do (cd "$work" && npm pack --silent "$package"); done
           git config --global user.name ci; git config --global user.email ci@example.invalid
           for mode in scripts no-scripts; do
             prefix="$work/prefix-$mode"; flag=--foreground-scripts; [ $mode = no-scripts ] && flag=--ignore-scripts
-            npm install -g --prefix "$prefix" "$flag" "$work/git-twig-$version.tgz"
+            # Install the platform tarball alongside the main one: it satisfies
+            # the matching optional dependency before publication exists on npm.
+            npm install -g --prefix "$prefix" "$flag" "$work/git-twig-$version.tgz" "$work/git-twig-$platform-$version.tgz"
             bin="$prefix/bin"; [ "$RUNNER_OS" = Windows ] && bin="$prefix"
             PATH="$bin:$PATH" git twig --version | grep -Fx "git-twig $version"
-            # After its first run (or the install script) the command is the
-            # native binary on macOS and Linux, so Node never starts again.
-            if [ "$RUNNER_OS" != Windows ]; then
-              ! head -c 2 "$prefix/lib/node_modules/git-twig/bin/git-twig.js" | grep -q '#!'
-            fi
+            # The Node launcher is never replaced, so repeated runs work too
+            # (pnpm bakes `node <launcher>` into its shim at install time).
+            PATH="$bin:$PATH" git twig --version | grep -Fx "git-twig $version"
             repo="$work/repo-$mode"
             git init -q -b main "$repo/main"
             git -C "$repo/main" commit -q --allow-empty -m init
             PATH="$bin:$PATH" git -C "$repo/main" twig new -q -b x ../x HEAD
             test "$(PATH="$bin:$PATH" git -C "$repo/main" twig list | wc -l)" -eq 2
           done
+          # pnpm resolves the platform package as git-twig's own dependency
+          # only once it is published; point the override at the local tarball
+          # to simulate that here, on Linux only to keep the leg simple.
+          if [ "$RUNNER_OS" = Linux ]; then
+            app="$work/pnpm-app"; mkdir -p "$app"
+            printf '{"name":"ci","private":true,"pnpm":{"overrides":{"git-twig-%s":"file:%s"}}}' "$platform" "$work/git-twig-$platform-$version.tgz" > "$app/package.json"
+            printf 'overrides:\n  git-twig-%s: file:%s\n' "$platform" "$work/git-twig-$platform-$version.tgz" > "$app/pnpm-workspace.yaml"
+            npx --yes pnpm@latest --dir "$app" add "file:$work/git-twig-$version.tgz" >/dev/null
+            "$app/node_modules/.bin/git-twig" --version | grep -Fx "git-twig $version"
+            "$app/node_modules/.bin/git-twig" --version | grep -Fx "git-twig $version"
+            PATH="$app/node_modules/.bin:$PATH" git twig --version | grep -Fx "git-twig $version"
+          fi
   minimum-git:
     strategy:
       matrix:

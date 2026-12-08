@@ -3,7 +3,9 @@ import io
 import shutil
 import subprocess
 import json
+import os
 import pathlib
+import platform
 import stat
 import tarfile
 import tempfile
@@ -38,33 +40,68 @@ class NpmPackage(unittest.TestCase):
             release_archives(dist, "1.2.3")
             binaries = {p: npm_package.from_archive("1.2.3", p, dist) for p in npm_package.PLATFORMS}
             package = npm_package.assemble("1.2.3", binaries, out)
-            for platform in npm_package.PLATFORMS:
-                binary = package / "binaries" / platform / npm_package.executable(platform)
-                self.assertEqual(binary.read_bytes(), f"{platform} binary".encode())
+            for platform_key in npm_package.PLATFORMS:
+                platform_dir = out / npm_package.platform_package(platform_key)
+                binary = platform_dir / npm_package.executable(platform_key)
+                self.assertEqual(binary.read_bytes(), f"{platform_key} binary".encode())
                 self.assertTrue(binary.stat().st_mode & stat.S_IXUSR)
+                platform_manifest = json.loads((platform_dir / "package.json").read_text())
+                os_name, arch = platform_key.split("-", 1)
+                self.assertEqual(platform_manifest["name"], f"git-twig-{platform_key}")
+                self.assertEqual(platform_manifest["version"], "1.2.3")
+                self.assertEqual(platform_manifest["os"], [os_name])
+                self.assertEqual(platform_manifest["cpu"], [arch])
+                self.assertEqual(platform_manifest["files"], [npm_package.executable(platform_key)])
             manifest = json.loads((package / "package.json").read_text())
             self.assertEqual(manifest["name"], "git-twig")
             self.assertEqual(manifest["version"], "1.2.3")
             self.assertEqual(manifest["bin"], {"git-twig": "bin/git-twig.js"})
+            self.assertNotIn("scripts", manifest)
             self.assertNotIn("dependencies", manifest)
-            self.assertNotIn("optionalDependencies", manifest)
-            for file in ("bin/git-twig.js", "lib/platform.js", "lib/optimize.js", "install.js", "README.md", "LICENSE"):
+            self.assertEqual(
+                manifest["optionalDependencies"],
+                {f"git-twig-{key}": "1.2.3" for key in npm_package.PLATFORMS},
+            )
+            self.assertEqual(manifest["files"], ["bin", "lib", "README.md", "LICENSE"])
+            self.assertFalse((package / "binaries").exists())
+            for file in ("bin/git-twig.js", "lib/platform.js", "README.md", "LICENSE"):
                 self.assertTrue((package / file).is_file(), file)
 
     def test_platform_lists_agree_with_the_launcher(self):
         source = (npm_package.SOURCE / "lib" / "platform.js").read_text()
-        for platform in npm_package.PLATFORMS:
-            self.assertIn(f'"{platform}"', source)
+        for platform_key in npm_package.PLATFORMS:
+            self.assertIn(f'"{platform_key}"', source)
+            self.assertIn(f'"git-twig-{platform_key}"', source)
 
-    @unittest.skipUnless(shutil.which("node"), "needs Node")
-    def test_install_says_how_to_onboard_an_agent_even_when_optimizing_fails(self):
-        source = pathlib.Path(__file__).parents[1] / "npm" / "git-twig"
+    @unittest.skipUnless(shutil.which("node") and os.name != "nt", "needs Node on Unix")
+    def test_the_launcher_never_replaces_itself_so_repeated_node_runs_work(self):
+        system = platform.system().lower()
+        machine = platform.machine().lower()
+        arch = "x64" if machine in ("x86_64", "amd64") else "arm64" if machine in ("arm64", "aarch64") else machine
+        key = f"{system}-{arch}"
+        if key not in npm_package.PLATFORMS:
+            self.skipTest(f"no fake binary for {key}")
         with tempfile.TemporaryDirectory() as directory:
-            package = pathlib.Path(directory, "git-twig")
-            shutil.copytree(source, package)  # no binaries: optimizing fails
-            result = subprocess.run(["node", "install.js"], cwd=package, capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("git twig skill", result.stdout + result.stderr)
+            out = pathlib.Path(directory, "out")
+            binary = b'#!/bin/sh\nprintf "native %s\\n" "$*"\n'
+            package = npm_package.assemble("1.2.3", {key: binary}, out)
+            # Simulate the installed layout: both packages side by side in
+            # node_modules, as npm creates them.
+            modules = pathlib.Path(directory, "node_modules")
+            modules.mkdir()
+            (modules / "git-twig").symlink_to(package, target_is_directory=True)
+            (modules / npm_package.platform_package(key)).symlink_to(
+                out / npm_package.platform_package(key), target_is_directory=True
+            )
+            launcher = modules / "git-twig" / "bin" / "git-twig.js"
+            original = launcher.read_bytes()
+            # pnpm bakes `node <launcher>` into its shim, so every run goes
+            # through Node. Replacing the launcher would break run two.
+            for _ in range(2):
+                result = subprocess.run(["node", str(launcher), "one", "two"], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, "native one two\n")
+            self.assertEqual(launcher.read_bytes(), original)
 
     def test_a_missing_release_archive_is_an_error(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -196,10 +196,16 @@ Inspect/preserve any existing tap edits before updating it. Tap/fetch changes
 package-manager metadata/cache, not the installed CLI. Do not silently upgrade it.
 
 For npm, the `npm` job waits on the release environment after the GitHub release;
-approve it only with owner approval. Then, in an isolated prefix, run
-`npm install -g --prefix <temporary> git-twig@VERSION`, check `npm view
-git-twig@VERSION dist.attestations` shows provenance, and run `git twig --version`
-from that prefix. Each binary in the package must hash equal to its archive's.
+approve it only with owner approval. It publishes the five per-platform
+packages (`git-twig-<platform>-<arch>`) first, then the main `git-twig`
+package whose optional dependencies they satisfy; each of the six packages
+needs its own trusted-publisher setting on npmjs.com for `release.yml` in the
+release environment (a first publish of a new platform package may return a
+claim URL instead — configure it there, then rerun). Then, in an isolated
+prefix, run `npm install -g --prefix <temporary> git-twig@VERSION`, check
+`npm view git-twig@VERSION dist.attestations` shows provenance, and run
+`git twig --version` from that prefix. Each platform package's binary must
+hash equal to its archive's.
 
 On Windows, confirm bucket/git-twig.json's URL and hash match the published zip,
 then install through an isolated Scoop (`install.ps1 -ScoopDir <temporary>`),

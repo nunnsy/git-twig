@@ -16,8 +16,8 @@ before cleaning up.
 
 Native cloning needs macOS/APFS, Linux on Btrfs or reflink-enabled XFS, or
 Windows on ReFS or a Dev Drive. Elsewhere Twig uses stock Git. Requires Git
-2.40+. This package ships prebuilt binaries for macOS (arm64, x64), Linux
-(x64, arm64; static, any distribution) and Windows (x64); nothing is downloaded
-at install time.
+2.40+. Prebuilt binaries ship for macOS (arm64, x64), Linux (x64, arm64;
+static, any distribution) and Windows (x64) as per-platform packages, so npm
+installs only your platform's binary; no install scripts run.
 
 Documentation, benchmarks and other installers: https://github.com/leostera/git-twig
